@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { addDays, addWeeks, addMonths, addYears, startOfDay, endOfDay, isSameDay } from 'date-fns'
 import { supabase } from '../lib/supabase'
 import type { Todo, Priority, Status } from '../types/database'
 
@@ -7,6 +8,58 @@ export interface TodoFilters {
   priority?: Priority | 'all'
   category?: string | 'all'
   search?: string
+  selectedDate?: Date | null  // null = show all (no date filter)
+}
+
+function getNextDueDate(todo: Todo): string | null {
+  const base = todo.due_date ? new Date(todo.due_date) : startOfDay(new Date())
+  switch (todo.recurrence) {
+    case 'daily':
+      return addDays(base, 1).toISOString()
+    case 'weekly': {
+      const days = todo.recurrence_days
+        ? todo.recurrence_days.split(',').map(Number)
+        : [(base.getDay() + 7) % 7]
+      let next = addDays(base, 1)
+      for (let i = 0; i < 7; i++) {
+        if (days.includes(next.getDay())) return next.toISOString()
+        next = addDays(next, 1)
+      }
+      return addWeeks(base, 1).toISOString()
+    }
+    case 'monthly':
+      return addMonths(base, 1).toISOString()
+    case 'yearly':
+      return addYears(base, 1).toISOString()
+    default:
+      return null
+  }
+}
+
+function matchesRecurrenceOnDay(todo: Todo, day: Date): boolean {
+  const due = todo.due_date ? new Date(todo.due_date) : null
+  if (!due) return true
+
+  switch (todo.recurrence) {
+    case 'daily':
+      return true // shows every day from due_date onwards
+
+    case 'weekly': {
+      const days = todo.recurrence_days
+        ? todo.recurrence_days.split(',').map(Number)
+        : [due.getDay()]
+      return days.includes(day.getDay())
+    }
+
+    case 'monthly':
+      return day.getDate() === due.getDate()
+
+    case 'yearly':
+      return day.getDate() === due.getDate() && day.getMonth() === due.getMonth()
+
+    default:
+      return isSameDay(due, day)
+  }
 }
 
 export function useTodos(userId: string, filters: TodoFilters = {}) {
@@ -36,13 +89,34 @@ export function useTodos(userId: string, filters: TodoFilters = {}) {
 
       const { data, error } = await query
       if (error) throw error
-      return data as Todo[]
+      const todos = data as Todo[]
+
+      // Client-side day filter
+      if (filters.selectedDate) {
+        const day = filters.selectedDate
+        const dayEnd = endOfDay(day)
+        return todos.filter(todo => {
+          if (!todo.due_date) return true // no due date: always show
+
+          const due = new Date(todo.due_date)
+
+          // Recurring + not yet done: show every day from due_date onwards
+          if (todo.recurrence && todo.recurrence !== 'none' && todo.status !== 'done') {
+            return due <= dayEnd && matchesRecurrenceOnDay(todo, day)
+          }
+
+          // Regular task: show only on its exact due day
+          return isSameDay(due, day)
+        })
+      }
+
+      return todos
     },
     enabled: !!userId,
   })
 
   const addTodo = useMutation({
-    mutationFn: async (todo: Omit<Todo, 'id' | 'user_id' | 'created_at' | 'updated_at' | 'completed_at'>) => {
+    mutationFn: async (todo: Omit<Todo, 'id' | 'user_id' | 'created_at' | 'updated_at' | 'completed_at' | 'parent_id'>) => {
       const { data, error } = await supabase
         .from('todos')
         .insert({ ...todo, user_id: userId })
@@ -83,17 +157,69 @@ export function useTodos(userId: string, filters: TodoFilters = {}) {
   })
 
   const toggleStatus = useMutation({
+    onMutate: async (todo: Todo) => {
+      // Cancel any outgoing refetches
+      await qc.cancelQueries({ queryKey: ['todos', userId] })
+
+      // Snapshot all matching cached queries
+      const keys = qc.getQueriesData<Todo[]>({ queryKey: ['todos', userId] })
+
+      // Optimistically flip the status in every cached query
+      const newStatus: Status = todo.status === 'done' ? 'todo' : 'done'
+      qc.setQueriesData<Todo[]>({ queryKey: ['todos', userId] }, old =>
+        old?.map(t =>
+          t.id === todo.id
+            ? { ...t, status: newStatus, completed_at: newStatus === 'done' ? new Date().toISOString() : null }
+            : t
+        )
+      )
+
+      return { keys }
+    },
     mutationFn: async (todo: Todo) => {
       const newStatus: Status = todo.status === 'done' ? 'todo' : 'done'
-      const payload: Record<string, unknown> = {
+      const isRecurring = todo.recurrence && todo.recurrence !== 'none'
+
+      const { error } = await supabase.from('todos').update({
         status: newStatus,
-        updated_at: new Date().toISOString(),
         completed_at: newStatus === 'done' ? new Date().toISOString() : null,
-      }
-      const { error } = await supabase.from('todos').update(payload).eq('id', todo.id)
+        updated_at: new Date().toISOString(),
+      }).eq('id', todo.id)
       if (error) throw error
+
+      if (isRecurring) {
+        if (newStatus === 'done') {
+          const nextDue = getNextDueDate(todo)
+          const { error: insertErr } = await supabase.from('todos').insert({
+            user_id: userId,
+            title: todo.title,
+            description: todo.description,
+            priority: todo.priority,
+            status: 'todo',
+            category: todo.category,
+            due_date: nextDue,
+            recurrence: todo.recurrence,
+            recurrence_days: todo.recurrence_days,
+            parent_id: todo.id,
+            completed_at: null,
+          })
+          if (insertErr) throw insertErr
+        } else {
+          await supabase
+            .from('todos')
+            .delete()
+            .eq('parent_id', todo.id)
+            .eq('status', 'todo')
+        }
+      }
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['todos', userId] }),
+    onError: (_err, _todo, context) => {
+      // Roll back on failure
+      if (context?.keys) {
+        context.keys.forEach(([key, data]) => qc.setQueryData(key, data))
+      }
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['todos', userId] }),
   })
 
   return { todosQuery, addTodo, updateTodo, deleteTodo, toggleStatus }

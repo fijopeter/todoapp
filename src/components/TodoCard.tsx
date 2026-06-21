@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Trash2, Pencil, Calendar, Tag, Clock, ChevronDown, ChevronUp } from 'lucide-react'
+import { Check, Trash2, Pencil, Calendar, Tag, Clock, ChevronDown, ChevronUp, Repeat } from 'lucide-react'
 import { format, isPast, isToday } from 'date-fns'
 import type { Todo, Category } from '../types/database'
 
@@ -105,6 +105,15 @@ export default function TodoCard({ todo, categories, onToggle, onEdit, onDelete 
                   <Calendar size={9} />
                   {isOverdue ? 'Overdue · ' : isDueToday ? 'Today · ' : ''}
                   {format(dueDate, 'MMM d')}
+                </span>
+              )}
+
+              {todo.recurrence !== 'none' && (
+                <span className="text-xs px-2 py-0.5 rounded-full flex items-center gap-1 bg-violet-500/20 text-violet-300">
+                  <Repeat size={9} />
+                  {todo.recurrence === 'weekly' && todo.recurrence_days
+                    ? todo.recurrence_days.split(',').map(d => ['Su','Mo','Tu','We','Th','Fr','Sa'][Number(d)]).join(' ')
+                    : todo.recurrence}
                 </span>
               )}
             </div>

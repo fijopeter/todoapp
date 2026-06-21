@@ -26,6 +26,9 @@ create table if not exists public.todos (
   category text,
   due_date timestamptz,
   completed_at timestamptz,
+  recurrence text not null default 'none' check (recurrence in ('none', 'daily', 'weekly', 'monthly', 'yearly')),
+  recurrence_days text,
+  parent_id uuid references public.todos(id) on delete set null,
   created_at timestamptz default now() not null,
   updated_at timestamptz default now() not null
 );

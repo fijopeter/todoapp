@@ -22,6 +22,7 @@ export interface Expense {
 
 export type Priority = 'low' | 'medium' | 'high' | 'urgent'
 export type Status = 'todo' | 'in_progress' | 'done'
+export type Recurrence = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly'
 
 export interface Todo {
   id: string
@@ -33,6 +34,9 @@ export interface Todo {
   category: string | null
   due_date: string | null
   completed_at: string | null
+  recurrence: Recurrence
+  recurrence_days: string | null
+  parent_id: string | null
   created_at: string
   updated_at: string
 }

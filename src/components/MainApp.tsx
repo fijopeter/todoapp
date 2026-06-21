@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Plus, Tag, LogOut, CheckSquare, SlidersHorizontal, Loader2, AlertCircle, ListTodo, Wallet } from 'lucide-react'
+import { Plus, Tag, LogOut, CheckSquare, SlidersHorizontal, Loader2, AlertCircle, ListTodo, Wallet, ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react'
+import { format, addDays, subDays, isToday, isYesterday, isTomorrow } from 'date-fns'
 import type { User } from '@supabase/supabase-js'
 import type { Todo } from '../types/database'
 import type { TodoFilters } from '../hooks/useTodos'
@@ -11,6 +12,7 @@ import TodoForm from './TodoForm'
 import FilterBar from './FilterBar'
 import StatsBar from './StatsBar'
 import CategoryManager from './CategoryManager'
+import CalendarPicker from './CalendarPicker'
 import BudgetPage from './BudgetPage'
 
 type Tab = 'tasks' | 'budget'
@@ -19,16 +21,26 @@ interface Props {
   user: User
 }
 
+function dayLabel(date: Date): string {
+  if (isToday(date)) return 'Today'
+  if (isYesterday(date)) return 'Yesterday'
+  if (isTomorrow(date)) return 'Tomorrow'
+  return format(date, 'EEE, MMM d')
+}
+
 export default function MainApp({ user }: Props) {
   const { signOut } = useAuth()
   const [activeTab, setActiveTab] = useState<Tab>('tasks')
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date())
   const [filters, setFilters] = useState<TodoFilters>({ status: 'all', priority: 'all', category: 'all', search: '' })
   const [showForm, setShowForm] = useState(false)
   const [editingTodo, setEditingTodo] = useState<Todo | null>(null)
   const [showCategories, setShowCategories] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
+  const [showCalendar, setShowCalendar] = useState(false)
 
-  const { todosQuery, addTodo, updateTodo, deleteTodo, toggleStatus } = useTodos(user.id, filters)
+  const activeFilters: TodoFilters = { ...filters, selectedDate }
+  const { todosQuery, addTodo, updateTodo, deleteTodo, toggleStatus } = useTodos(user.id, activeFilters)
   const { categoriesQuery, addCategory, deleteCategory } = useCategories(user.id)
 
   const todos = todosQuery.data ?? []
@@ -48,8 +60,8 @@ export default function MainApp({ user }: Props) {
   return (
     <div className="min-h-screen bg-gray-950 flex flex-col max-w-lg mx-auto">
       {/* Header */}
-      <header className="sticky top-0 z-30 bg-gray-950/90 backdrop-blur-md border-b border-gray-800/50 px-4 py-3 safe-top">
-        <div className="flex items-center justify-between">
+      <header className="sticky top-0 z-30 bg-gray-950/90 backdrop-blur-md border-b border-gray-800/50 px-4 safe-top">
+        <div className="flex items-center justify-between py-3">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 bg-violet-600 rounded-xl flex items-center justify-center">
               <CheckSquare size={16} className="text-white" />
@@ -89,6 +101,35 @@ export default function MainApp({ user }: Props) {
             </button>
           </div>
         </div>
+
+        {/* Day navigator — only on tasks tab */}
+        {activeTab === 'tasks' && (
+          <div className="flex items-center justify-between pb-3">
+            <button
+              onClick={() => setSelectedDate(d => subDays(d, 1))}
+              className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800 rounded-xl transition-colors"
+            >
+              <ChevronLeft size={18} />
+            </button>
+
+            <button
+              onClick={() => setShowCalendar(true)}
+              className="flex items-center gap-1.5"
+            >
+              <span className={`text-sm font-semibold ${isToday(selectedDate) ? 'text-violet-400' : 'text-white'}`}>
+                {dayLabel(selectedDate)}
+              </span>
+              <CalendarDays size={14} className={isToday(selectedDate) ? 'text-violet-400' : 'text-gray-500'} />
+            </button>
+
+            <button
+              onClick={() => setSelectedDate(d => addDays(d, 1))}
+              className="w-8 h-8 flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800 rounded-xl transition-colors"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        )}
       </header>
 
       {/* Tasks tab content */}
@@ -120,8 +161,8 @@ export default function MainApp({ user }: Props) {
               <div className="w-16 h-16 bg-gray-900 rounded-2xl flex items-center justify-center mx-auto mb-4">
                 <CheckSquare size={28} className="text-gray-700" />
               </div>
-              <p className="text-gray-400 font-medium">No tasks yet</p>
-              <p className="text-gray-600 text-sm mt-1">Tap + to add your first task</p>
+              <p className="text-gray-400 font-medium">No tasks for {dayLabel(selectedDate).toLowerCase()}</p>
+              <p className="text-gray-600 text-sm mt-1">Tap + to add a task</p>
             </div>
           )}
 
@@ -198,6 +239,15 @@ export default function MainApp({ user }: Props) {
           onAdd={(name, color) => addCategory.mutateAsync({ name, color })}
           onDelete={(id) => deleteCategory.mutateAsync(id)}
           onClose={() => setShowCategories(false)}
+        />
+      )}
+
+      {showCalendar && (
+        <CalendarPicker
+          selectedDate={selectedDate}
+          todos={todosQuery.data ?? []}
+          onSelect={date => setSelectedDate(date)}
+          onClose={() => setShowCalendar(false)}
         />
       )}
     </div>

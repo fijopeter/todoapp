@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { X, Calendar, Tag, AlignLeft, Loader2 } from 'lucide-react'
-import type { Todo, Priority, Status, Category } from '../types/database'
+import { X, Calendar, Tag, AlignLeft, Loader2, Repeat } from 'lucide-react'
+import type { Todo, Priority, Status, Recurrence, Category } from '../types/database'
 
 interface Props {
-  onSubmit: (data: Omit<Todo, 'id' | 'user_id' | 'created_at' | 'updated_at' | 'completed_at'>) => Promise<void>
+  onSubmit: (data: Omit<Todo, 'id' | 'user_id' | 'created_at' | 'updated_at' | 'completed_at' | 'parent_id'>) => Promise<void>
   onClose: () => void
   initial?: Todo
   categories: Category[]
@@ -22,6 +22,24 @@ const STATUSES: { value: Status; label: string }[] = [
   { value: 'done', label: 'Done' },
 ]
 
+const RECURRENCES: { value: Recurrence; label: string }[] = [
+  { value: 'none', label: 'None' },
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'yearly', label: 'Yearly' },
+]
+
+const DAYS = [
+  { value: 0, label: 'S' },
+  { value: 1, label: 'M' },
+  { value: 2, label: 'T' },
+  { value: 3, label: 'W' },
+  { value: 4, label: 'T' },
+  { value: 5, label: 'F' },
+  { value: 6, label: 'S' },
+]
+
 export default function TodoForm({ onSubmit, onClose, initial, categories }: Props) {
   const [title, setTitle] = useState(initial?.title ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
@@ -29,8 +47,17 @@ export default function TodoForm({ onSubmit, onClose, initial, categories }: Pro
   const [status, setStatus] = useState<Status>(initial?.status ?? 'todo')
   const [category, setCategory] = useState(initial?.category ?? '')
   const [dueDate, setDueDate] = useState(initial?.due_date ? initial.due_date.split('T')[0] : '')
+  const [recurrence, setRecurrence] = useState<Recurrence>(initial?.recurrence ?? 'none')
+  const [recurrenceDays, setRecurrenceDays] = useState<number[]>(
+    initial?.recurrence_days ? initial.recurrence_days.split(',').map(Number) : []
+  )
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  const toggleDay = (day: number) =>
+    setRecurrenceDays(prev =>
+      prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day].sort()
+    )
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -45,6 +72,10 @@ export default function TodoForm({ onSubmit, onClose, initial, categories }: Pro
         status,
         category: category || null,
         due_date: dueDate ? new Date(dueDate).toISOString() : null,
+        recurrence,
+        recurrence_days: recurrence === 'weekly' && recurrenceDays.length > 0
+          ? recurrenceDays.join(',')
+          : null,
       })
       onClose()
     } catch (err: unknown) {
@@ -160,6 +191,48 @@ export default function TodoForm({ onSubmit, onClose, initial, categories }: Pro
                 />
               </div>
             </div>
+          </div>
+
+          <div>
+            <label className="text-xs text-gray-400 mb-2 flex items-center gap-1.5 font-medium uppercase tracking-wide">
+              <Repeat size={12} />
+              Repeat
+            </label>
+            <div className="flex gap-2 flex-wrap">
+              {RECURRENCES.map(r => (
+                <button
+                  key={r.value}
+                  type="button"
+                  onClick={() => setRecurrence(r.value)}
+                  className={`text-xs px-3 py-1.5 rounded-full font-medium border transition-all ${
+                    recurrence === r.value
+                      ? 'bg-violet-600 border-violet-600 text-white'
+                      : 'border-gray-700 bg-gray-800 text-gray-400 hover:border-gray-600'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+
+            {recurrence === 'weekly' && (
+              <div className="flex gap-2 mt-3">
+                {DAYS.map(d => (
+                  <button
+                    key={d.value}
+                    type="button"
+                    onClick={() => toggleDay(d.value)}
+                    className={`w-9 h-9 rounded-full text-xs font-bold border transition-all ${
+                      recurrenceDays.includes(d.value)
+                        ? 'bg-violet-600 border-violet-600 text-white'
+                        : 'border-gray-700 bg-gray-800 text-gray-400 hover:border-gray-600'
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {error && (
