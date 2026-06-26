@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, Tag, LogOut, CheckSquare, SlidersHorizontal, Loader2, AlertCircle, ListTodo, Wallet, ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react'
+import { Plus, Tag, LogOut, CheckSquare, SlidersHorizontal, Loader2, AlertCircle, ListTodo, Wallet, ChevronLeft, ChevronRight, CalendarDays, Clock } from 'lucide-react'
 import { format, addDays, subDays, isToday, isYesterday, isTomorrow } from 'date-fns'
 import type { User } from '@supabase/supabase-js'
 import type { Todo } from '../types/database'
@@ -14,8 +14,9 @@ import StatsBar from './StatsBar'
 import CategoryManager from './CategoryManager'
 import CalendarPicker from './CalendarPicker'
 import BudgetPage from './BudgetPage'
+import DayPlanPage from './DayPlanPage'
 
-type Tab = 'tasks' | 'budget'
+type Tab = 'tasks' | 'budget' | 'dayplan'
 
 interface Props {
   user: User
@@ -188,6 +189,9 @@ export default function MainApp({ user }: Props) {
       {/* Budget tab content */}
       {activeTab === 'budget' && <BudgetPage user={user} />}
 
+      {/* Day Plan tab content */}
+      {activeTab === 'dayplan' && <DayPlanPage />}
+
       {/* Tasks FAB */}
       {activeTab === 'tasks' && (
         <button
@@ -219,6 +223,15 @@ export default function MainApp({ user }: Props) {
           >
             <Wallet size={22} />
             <span className="text-xs font-medium">Budget</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('dayplan')}
+            className={`flex-1 flex flex-col items-center gap-1 py-3 transition-colors ${
+              activeTab === 'dayplan' ? 'text-violet-400' : 'text-gray-600 hover:text-gray-400'
+            }`}
+          >
+            <Clock size={22} />
+            <span className="text-xs font-medium">My Day</span>
           </button>
         </div>
       </nav>
