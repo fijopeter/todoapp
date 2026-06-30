@@ -298,6 +298,8 @@ export default function BudgetPage({ user }: Props) {
   const [selectedMonth, setSelectedMonth] = useState(new Date())
 
   const isCurrentMonth = isSameMonth(selectedMonth, new Date())
+  const maxMonth = addMonths(new Date(), 5)
+  const isMaxMonth = isSameMonth(selectedMonth, maxMonth)
 
   const profiles = profilesQuery.data ?? []
   const activeProfile = profiles.find(p => p.id === activeProfileId) ?? profiles[0] ?? null
@@ -362,7 +364,7 @@ export default function BudgetPage({ user }: Props) {
           </button>
           <button
             onClick={() => setSelectedMonth(m => addMonths(m, 1))}
-            disabled={isCurrentMonth}
+            disabled={isMaxMonth}
             className="w-7 h-7 flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800 rounded-full transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
           >
             <ChevronRight size={14} />
